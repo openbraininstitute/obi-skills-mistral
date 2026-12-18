@@ -1,0 +1,29 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "open-brain-institute",
+  "version": "0.1.12",
+  "description": "Build, simulate and analyze neuron and circuit models on the Open Brain Institute platform, with literature grounding and reproducible results.",
+  "author": {
+    "name": "Open Brain Institute",
+    "url": "https://www.openbraininstitute.org"
+  },
+  "homepage": "https://www.openbraininstitute.org",
+  "repository": "https://github.com/openbraininstitute/obi-skills-mistral",
+  "license": "Apache-2.0",
+  "keywords": [
+    "neuroscience",
+    "simulation",
+    "open-brain-institute"
+  ],
+  "extensions": {
+    "ai.mistral.vibe": {
+      "schemaVersion": 1,
+      "displayName": "Open Brain Institute",
+      "starterPrompt": {
+        "prompt": {
+          "en": "Show me which neuronal morphologies are available in my OBI project."
+        }
+      }
+    }
+  }
+}

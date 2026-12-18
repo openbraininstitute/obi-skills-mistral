@@ -1,0 +1,90 @@
+name: Sync from obi-skills
+
+# Copies skills/, assets/, LICENSE and mcp.json from openbraininstitute/obi-skills
+# and applies its plugin version to plugin.json here. Everything else in this
+# repository is maintained here.
+
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openbraininstitute/obi-skills
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - name: Copy skills and version
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version upstream/.claude-plugin/plugin.json)
+          sha=$(git -C upstream rev-parse --short HEAD)
+
+          # Mistral Vibe skips a skill whose name is not lowercase letters,
+          # digits and hyphens (at most 64 characters) or whose description is
+          # empty or over 1,024 characters, and an MCP server it cannot parse.
+          # Stop here, keeping the last good version, rather than ship a broken
+          # plugin.
+          failed=0
+          count=0
+          for f in upstream/skills/*/SKILL.md; do
+            [ -f "$f" ] || continue
+            count=$((count + 1))
+            rel=${f#upstream/}
+            front=$(awk '/^---\r?$/ { if (++n == 2) exit; next } n == 1' "$f")
+            name=$(printf '%s\n' "$front" | yq -r '.name // ""')
+            description=$(printf '%s\n' "$front" | yq -r '.description // ""')
+            if ! printf '%s' "$name" | grep -Eqx '[a-z0-9]+(-[a-z0-9]+)*' || [ ${#name} -gt 64 ]; then
+              echo "::error::$rel has name '$name'; Vibe needs lowercase letters, digits and hyphens, at most 64 characters"
+              failed=1
+            fi
+            if [ -z "$description" ] || [ ${#description} -gt 1024 ]; then
+              echo "::error::$rel description is ${#description} characters; Vibe needs 1 to 1024"
+              failed=1
+            fi
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No skills found in obi-skills"
+            failed=1
+          fi
+          if ! jq -e '
+              ."$schema" == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+              and (.mcpServers | length > 0)
+              and all(.mcpServers[]; .type == "streamable-http" and (.url | startswith("https://")))
+            ' upstream/mcp.json > /dev/null; then
+            echo "::error::mcp.json in obi-skills is not an Agent Plugins 1.0 file with Streamable HTTP servers only"
+            failed=1
+          fi
+          [ "$failed" -eq 0 ] || exit 1
+
+          rm -rf skills assets
+          cp -R upstream/skills skills
+          cp -R upstream/assets assets
+          cp upstream/LICENSE LICENSE
+          cp upstream/mcp.json mcp.json
+          jq --arg v "$version" '.version = $v' plugin.json > "$RUNNER_TEMP/plugin.json"
+          cp "$RUNNER_TEMP/plugin.json" plugin.json
+
+          git add skills assets LICENSE mcp.json plugin.json
+          if git diff --cached --quiet; then
+            echo "Already up to date with obi-skills@$sha ($version)"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync $version from obi-skills@$sha"
+          git push
